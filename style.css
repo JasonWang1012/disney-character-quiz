@@ -90,16 +90,38 @@ body {
 .bar-fill { height: 100%; width: 0; background: var(--primary); transition: width .3s ease; }
 
 .image-wrap {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: min(52vh, 340px);
-  min-height: 200px;
+  width: min(100%, 46vh, 360px); /* 搭配 1:1 比例，高度固定，避免圖片載入時版面跳動 */
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
   background: #f3f4fb;
   border-radius: 14px;
   overflow: hidden;
 }
-.image-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.image-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.image-wrap img[hidden] { display: none; }
+.image-placeholder {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #7a7fa3;
+  font-size: .95rem;
+}
+.image-wrap.loading .image-placeholder { display: flex; }
+.spinner {
+  width: 34px;
+  height: 34px;
+  border: 4px solid #d9dcf0;
+  border-top-color: #3b4fd8;
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
 .options {
   display: grid;

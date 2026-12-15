@@ -29,7 +29,7 @@
 
 ```js
 { id: "unique_id", name: "中文名", en: "English Name", film: "出處作品",
-  difficulty: "easy", image: "images/xxx.jpg", group: "princess",
+  difficulty: "easy", image: "images/xxx.webp", group: "princess",
   fact: "一句角色小知識" }
 ```
 

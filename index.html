@@ -35,8 +35,9 @@
       </div>
       <div class="bar" aria-hidden="true"><div id="q-bar" class="bar-fill"></div></div>
 
-      <div class="image-wrap">
-        <img id="q-image" src="" alt="這一題的角色圖片">
+      <div class="image-wrap loading" id="image-wrap">
+        <img id="q-image" src="" alt="這一題的角色圖片" decoding="async" hidden>
+        <div class="image-placeholder" id="image-placeholder" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span>圖片載入中…</span></div>
       </div>
 
       <div id="q-options" class="options" role="group" aria-label="答案選項"></div>

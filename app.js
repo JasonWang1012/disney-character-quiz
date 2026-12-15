@@ -85,8 +85,51 @@
     return shuffle([q].concat(chosen));
   }
 
+  /* ===== 圖片預先載入 ===== */
+  var imageCache = {};   // src -> { img: Image, ready: bool, promise: Promise }
+
+  function preloadImage(src, highPriority) {
+    if (imageCache[src]) return imageCache[src];
+    var entry = { img: new Image(), ready: false, failed: false };
+    if (highPriority && "fetchPriority" in entry.img) entry.img.fetchPriority = "high";
+    entry.img.decoding = "async";
+    entry.promise = new Promise(function (resolve) {
+      var finish = function (failed) {
+        entry.ready = true;
+        entry.failed = !!failed;
+        resolve(entry);
+      };
+      entry.img.onload = function () {
+        // 先解碼完成再算載入完成，顯示時就不會有延遲
+        if (entry.img.decode) entry.img.decode().then(function () { finish(false); }, function () { finish(false); });
+        else finish(false);
+      };
+      entry.img.onerror = function () { finish(true); };
+    });
+    entry.img.src = src;
+    imageCache[src] = entry;
+    return entry;
+  }
+
+  function isImageReady(src) {
+    var e = imageCache[src];
+    return !!(e && e.ready && !e.failed);
+  }
+
+  /* 先載入第 1 題，其餘題目在背景依序載入 */
+  function preloadQuizImages(list) {
+    if (!list.length) return;
+    preloadImage(list[0].image, true);
+    var rest = list.slice(1);
+    rest.forEach(function (q) {
+      var e = preloadImage(q.image, false);
+      if ("fetchPriority" in e.img && e.img.fetchPriority !== "high") e.img.fetchPriority = "low";
+    });
+  }
+
   function startQuiz() {
     quiz = drawQuiz();
+    preloadQuizImages(quiz);
     index = 0;
     answers = [];
     show("quiz");
@@ -106,9 +149,7 @@
     $("q-score").textContent = "目前得分 " + score();
     $("q-bar").style.width = (index / quiz.length * 100) + "%";
 
-    var img = $("q-image");
-    img.src = q.image;
-    img.alt = "第 " + (index + 1) + " 題的角色圖片";
+    showQuestionImage(q);
 
     var box = $("q-options");
     box.innerHTML = "";
@@ -127,6 +168,47 @@
 
     $("q-feedback").hidden = true;
     $("btn-next").hidden = true;
+  }
+
+  var imageToken = 0;   // 避免較慢載入的舊題圖片覆蓋新題
+
+  function setImageLoading(loading) {
+    var wrap = $("image-wrap");
+    var img = $("q-image");
+    wrap.classList.toggle("loading", loading);
+    img.hidden = loading;
+  }
+
+  /* 顯示這一題的圖片：已預載完成就立即顯示；否則先隱藏舊圖、顯示載入佔位，等新圖載入後才換上 */
+  function showQuestionImage(q) {
+    var token = ++imageToken;
+    var img = $("q-image");
+    var alt = "第 " + (index + 1) + " 題的角色圖片";
+    var entry = preloadImage(q.image, index === 0);
+    if (index === 0) img.setAttribute("fetchpriority", "high");
+    else img.removeAttribute("fetchpriority");
+
+    if (isImageReady(q.image)) {
+      img.src = q.image;
+      img.alt = alt;
+      setImageLoading(false);
+      return;
+    }
+
+    // 還沒載好：不顯示上一題的圖
+    img.removeAttribute("src");
+    img.alt = alt;
+    setImageLoading(true);
+    $("image-placeholder").lastElementChild.textContent = "圖片載入中…";
+    entry.promise.then(function (e) {
+      if (token !== imageToken) return;
+      if (e.failed) {
+        $("image-placeholder").lastElementChild.textContent = "圖片載入失敗";
+        return;
+      }
+      img.src = q.image;
+      setImageLoading(false);
+    });
   }
 
   function answer(opt, btn) {
@@ -232,5 +314,5 @@
   $("btn-restart").addEventListener("click", startQuiz);
 
   // 提供測試用
-  window.__quizDebug = { drawQuiz: drawQuiz, buildOptions: buildOptions };
+  window.__quizDebug = { drawQuiz: drawQuiz, buildOptions: buildOptions, isImageReady: isImageReady, getQuiz: function () { return quiz; } };
 })();
