@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f2a6b">
+  <title>迪士尼角色看圖選名測驗</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="top">
+      <h1>迪士尼角色看圖選名</h1>
+      <p class="sub">看圖片，從四個名字中選出正確的角色</p>
+    </header>
+
+    <!-- 開始畫面 -->
+    <section id="screen-start" class="card">
+      <p class="lead">題庫共 <strong id="bank-total">0</strong> 個角色（<span id="bank-counts"></span>）。</p>
+      <p>每次測驗會隨機抽出 <strong id="quiz-total">10</strong> 題，依難度由簡單排到困難。</p>
+      <ul class="rules">
+        <li>點選答案後會立刻顯示對錯、正確答案和角色小知識。</li>
+        <li>四個選項每次都會隨機排序。</li>
+        <li>按「重新開始」會重新抽題。</li>
+      </ul>
+      <button id="btn-start" class="btn primary" type="button">開始測驗</button>
+    </section>
+
+    <!-- 作答畫面 -->
+    <section id="screen-quiz" class="card" hidden>
+      <div class="status">
+        <span id="q-progress" class="progress-text"></span>
+        <span id="q-difficulty" class="badge"></span>
+        <span id="q-score" class="score-text"></span>
+      </div>
+      <div class="bar" aria-hidden="true"><div id="q-bar" class="bar-fill"></div></div>
+
+      <div class="image-wrap">
+        <img id="q-image" src="" alt="這一題的角色圖片">
+      </div>
+
+      <div id="q-options" class="options" role="group" aria-label="答案選項"></div>
+
+      <div id="q-feedback" class="feedback" hidden aria-live="polite">
+        <p id="fb-result" class="fb-result"></p>
+        <p id="fb-answer" class="fb-answer"></p>
+        <p id="fb-fact" class="fb-fact"></p>
+      </div>
+
+      <button id="btn-next" class="btn primary" type="button" hidden>下一題</button>
+    </section>
+
+    <!-- 結果畫面 -->
+    <section id="screen-result" class="card" hidden>
+      <h2>測驗結束</h2>
+      <p class="final-score"><span id="r-score">0</span> / <span id="r-total">10</span></p>
+      <p id="r-comment" class="comment"></p>
+      <ul id="r-breakdown" class="breakdown"></ul>
+
+      <details class="review">
+        <summary>查看本次題目與答案</summary>
+        <ol id="r-list" class="review-list"></ol>
+      </details>
+
+      <button id="btn-restart" class="btn primary" type="button">重新開始（重新抽題）</button>
+    </section>
+
+    <footer class="foot">
+      <p>圖片來源：Disney Fandom Wiki。圖片版權屬 Disney，僅供個人學習使用。</p>
+    </footer>
+  </main>
+
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
