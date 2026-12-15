@@ -8,6 +8,7 @@
   var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰" };
   var QUESTIONS_PER_ROUND = 10;
   var STORAGE_KEY = "disneyQuiz.best.v1";
+  var APP_VERSION = "6";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
 
   // 相近的角色類型：同類型不夠時，從這些類型補干擾選項，避免干擾選項太明顯
   var SIMILAR_GROUPS = {
@@ -203,10 +204,64 @@
     });
   }
 
+  /* ===== 背景預載（頁面一開啟就開始，不必等按「開始」） ===== */
+  var MAX_BG = 6;          // 背景同時下載的圖片數（瀏覽器對同一網站本來就約 6 條連線）
+  var bgQueue = [];        // 等待下載的圖片網址（前面的先載）
+  var bgActive = 0;
+  var nextRound = {};      // 各模式「預先抽好」的下一輪題目
+
+  function bgPump() {
+    while (bgActive < MAX_BG && bgQueue.length) {
+      var src = bgQueue.shift();
+      if (imageCache[src]) continue;
+      bgActive++;
+      var e = preloadImage(src, false);
+      if ("fetchPriority" in e.img) e.img.fetchPriority = "low";
+      e.promise.then(function () { bgActive--; bgPump(); });
+    }
+  }
+
+  /* 加入背景佇列；front 為 true 時插到最前面（保持傳入順序） */
+  function bgEnqueue(srcs, front) {
+    var seen = {};
+    var fresh = srcs.filter(function (s) {
+      if (imageCache[s] || seen[s] || bgQueue.indexOf(s) !== -1) return false;
+      seen[s] = true;
+      return true;
+    });
+    if (front) {
+      var set = {};
+      srcs.forEach(function (s) { set[s] = true; });
+      bgQueue = fresh.concat(bgQueue.filter(function (s) { return !set[s]; }));
+    } else {
+      bgQueue = bgQueue.concat(fresh);
+    }
+    bgPump();
+  }
+
+  /* 預先抽好某模式的下一輪題目，並優先預載它的圖片 */
+  function prepareRound(m, front) {
+    nextRound[m] = drawQuiz(m);
+    bgEnqueue(nextRound[m].map(function (q) { return q.image; }), front);
+  }
+
+  /* 頁面載入後：先載每個模式第 1 題，再載各模式整輪，最後把整個題庫慢慢載入快取 */
+  function warmUp() {
+    MODES.forEach(function (m) { nextRound[m] = drawQuiz(m); });
+    var firsts = MODES.map(function (m) { return nextRound[m][0].image; });
+    var rounds = [];
+    MODES.forEach(function (m) { nextRound[m].forEach(function (q) { rounds.push(q.image); }); });
+    var rest = shuffle(QUESTIONS).map(function (q) { return q.image; });
+    bgEnqueue(firsts.concat(rounds).concat(rest), false);
+  }
+
   function startQuiz(m) {
     if (m && MODES.indexOf(m) !== -1) mode = m;
-    quiz = drawQuiz(mode);
+    quiz = nextRound[mode] || drawQuiz(mode);
+    nextRound[mode] = null;
     preloadQuizImages(quiz);
+    // 按下開始後，立刻為「再玩一次」預抽下一輪並在背景載入
+    setTimeout(function () { prepareRound(mode, true); }, 0);
     index = 0;
     answers = [];
     streak = 0;
@@ -431,6 +486,15 @@
 
   // 初始化
   renderStart();
+  if (document.readyState === "complete") warmUp();
+  else window.addEventListener("load", warmUp);
+
+  // Service Worker：圖片快取優先，第二次造訪即使離線也能顯示（版本號與 index.html 的 ?v= 一致）
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js?v=" + APP_VERSION).catch(function () { /* 註冊失敗時略過，網站仍可正常使用 */ });
+    });
+  }
 
   Array.prototype.forEach.call(document.querySelectorAll(".mode-btn"), function (btn) {
     btn.addEventListener("click", function () { startQuiz(btn.dataset.mode); });
@@ -446,6 +510,9 @@
     isImageReady: isImageReady,
     getQuiz: function () { return quiz; },
     getMode: function () { return mode; },
-    getBests: loadBests
+    getBests: loadBests,
+    getNextRound: function (m) { return nextRound[m]; },
+    bgPending: function () { return bgQueue.length + bgActive; },
+    cacheSize: function () { return Object.keys(imageCache).length; }
   };
 })();
