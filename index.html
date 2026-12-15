@@ -14,16 +14,39 @@
       <p class="sub">看圖片，從四個名字中選出正確的角色</p>
     </header>
 
-    <!-- 開始畫面 -->
+    <!-- 開始畫面：選難度 -->
     <section id="screen-start" class="card">
-      <p class="lead">題庫共 <strong id="bank-total">0</strong> 個角色（<span id="bank-counts"></span>）。</p>
-      <p>每次測驗會隨機抽出 <strong id="quiz-total">10</strong> 題，依難度由簡單排到困難。</p>
+      <h2 class="start-title">選擇難度</h2>
+      <p class="lead">題庫共 <strong id="bank-total">0</strong> 個角色（<span id="bank-counts"></span>）。每輪隨機抽出 <strong>10</strong> 題。</p>
+
+      <div class="modes" role="group" aria-label="選擇難度">
+        <button class="mode-btn easy" type="button" data-mode="easy">
+          <span class="mode-name">簡單</span>
+          <span class="mode-desc">從簡單題庫隨機抽 10 題</span>
+          <span class="mode-meta"><span data-bank="easy"></span><span data-best="easy"></span></span>
+        </button>
+        <button class="mode-btn medium" type="button" data-mode="medium">
+          <span class="mode-name">中等</span>
+          <span class="mode-desc">從中等題庫隨機抽 10 題</span>
+          <span class="mode-meta"><span data-bank="medium"></span><span data-best="medium"></span></span>
+        </button>
+        <button class="mode-btn hard" type="button" data-mode="hard">
+          <span class="mode-name">困難</span>
+          <span class="mode-desc">從困難題庫隨機抽 10 題</span>
+          <span class="mode-meta"><span data-bank="hard"></span><span data-best="hard"></span></span>
+        </button>
+        <button class="mode-btn mixed" type="button" data-mode="mixed">
+          <span class="mode-name">混合挑戰</span>
+          <span class="mode-desc">簡單 3 題、中等 4 題、困難 3 題，由易到難</span>
+          <span class="mode-meta"><span data-bank="mixed"></span><span data-best="mixed"></span></span>
+        </button>
+      </div>
+
       <ul class="rules">
         <li>點選答案後會立刻顯示對錯、正確答案和角色小知識。</li>
         <li>四個選項每次都會隨機排序。</li>
-        <li>按「重新開始」會重新抽題。</li>
+        <li>連續答對會累積連擊，每種難度都會記錄你的最高分。</li>
       </ul>
-      <button id="btn-start" class="btn primary" type="button">開始測驗</button>
     </section>
 
     <!-- 作答畫面 -->
@@ -32,6 +55,10 @@
         <span id="q-progress" class="progress-text"></span>
         <span id="q-difficulty" class="badge"></span>
         <span id="q-score" class="score-text"></span>
+      </div>
+      <div class="substatus">
+        <span id="q-mode" class="mode-text"></span>
+        <span id="q-streak" class="streak" hidden></span>
       </div>
       <div class="bar" aria-hidden="true"><div id="q-bar" class="bar-fill"></div></div>
 
@@ -44,6 +71,7 @@
 
       <div id="q-feedback" class="feedback" hidden aria-live="polite">
         <p id="fb-result" class="fb-result"></p>
+        <p id="fb-streak" class="fb-streak" hidden></p>
         <p id="fb-answer" class="fb-answer"></p>
         <p id="fb-fact" class="fb-fact"></p>
       </div>
@@ -54,8 +82,17 @@
     <!-- 結果畫面 -->
     <section id="screen-result" class="card" hidden>
       <h2>測驗結束</h2>
+      <p id="r-mode" class="mode-text center"></p>
       <p class="final-score"><span id="r-score">0</span> / <span id="r-total">10</span></p>
+      <p id="r-newrecord" class="newrecord" hidden>🎉 新紀錄！</p>
       <p id="r-comment" class="comment"></p>
+
+      <ul class="stats">
+        <li>本輪最長連擊<strong id="r-streak">0</strong></li>
+        <li>最高分<strong id="r-best">0</strong></li>
+        <li>最佳連擊<strong id="r-best-streak">0</strong></li>
+      </ul>
+
       <ul id="r-breakdown" class="breakdown"></ul>
 
       <details class="review">
@@ -63,7 +100,8 @@
         <ol id="r-list" class="review-list"></ol>
       </details>
 
-      <button id="btn-restart" class="btn primary" type="button">重新開始（重新抽題）</button>
+      <button id="btn-replay" class="btn primary" type="button">再玩一次（同難度）</button>
+      <button id="btn-change" class="btn secondary" type="button">換難度</button>
     </section>
 
     <footer class="foot">

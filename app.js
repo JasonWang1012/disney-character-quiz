@@ -4,6 +4,11 @@
 
   var LEVELS = ["easy", "medium", "hard"];
   var LEVEL_LABEL = { easy: "簡單", medium: "中等", hard: "困難" };
+  var MODES = ["easy", "medium", "hard", "mixed"];
+  var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰" };
+  var QUESTIONS_PER_ROUND = 10;
+  var STORAGE_KEY = "disneyQuiz.best.v1";
+
   // 相近的角色類型：同類型不夠時，從這些類型補干擾選項，避免干擾選項太明顯
   var SIMILAR_GROUPS = {
     princess: ["human"],
@@ -18,10 +23,13 @@
   var $ = function (id) { return document.getElementById(id); };
   var screens = { start: $("screen-start"), quiz: $("screen-quiz"), result: $("screen-result") };
 
-  var quiz = [];      // 本次抽出的題目
-  var index = 0;      // 目前題號
-  var answers = [];   // 每題作答紀錄 { q, picked, correct }
-  var lastQuizIds = [];
+  var mode = "mixed";  // 目前選擇的模式：easy / medium / hard / mixed
+  var quiz = [];       // 本次抽出的題目
+  var index = 0;       // 目前題號
+  var answers = [];    // 每題作答紀錄 { q, picked, correct }
+  var streak = 0;      // 目前連續答對數
+  var bestStreak = 0;  // 本輪最長連擊
+  var lastQuizIds = {}; // 各模式上一輪抽到的角色
 
   function shuffle(arr) {
     var a = arr.slice();
@@ -37,29 +45,97 @@
     window.scrollTo(0, 0);
   }
 
-  function bankCount(level) {
-    return QUESTIONS.filter(function (q) { return q.difficulty === level; }).length;
+  function bankOf(level) {
+    return QUESTIONS.filter(function (q) { return q.difficulty === level; });
   }
 
-  /* 從題庫依難度抽題，並依 簡單 → 中等 → 困難 排列；盡量避免和上一輪抽到完全相同的角色 */
-  function drawQuiz() {
-    var picked = [];
-    LEVELS.forEach(function (level) {
-      var pool = QUESTIONS.filter(function (q) { return q.difficulty === level; });
-      var want = Math.min(QUIZ_CONFIG[level] || 0, pool.length);
-      var fresh = pool.filter(function (q) { return lastQuizIds.indexOf(q.id) === -1; });
-      var chosen = shuffle(fresh).slice(0, want);
-      if (chosen.length < want) {
-        var rest = shuffle(pool.filter(function (q) { return chosen.indexOf(q) === -1; }));
-        chosen = chosen.concat(rest.slice(0, want - chosen.length));
-      }
-      picked = picked.concat(shuffle(chosen));
+  function bankCount(level) {
+    return bankOf(level).length;
+  }
+
+  /* ===== 最高分（localStorage，依模式分開記錄） ===== */
+  function loadBests() {
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      var data = raw ? JSON.parse(raw) : {};
+      return data && typeof data === "object" ? data : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveBests(data) {
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { /* 無法儲存時略過 */ }
+  }
+
+  function getBest(m) {
+    var b = loadBests()[m];
+    if (!b || typeof b.score !== "number") return null;
+    return { score: b.score, streak: typeof b.streak === "number" ? b.streak : 0, total: b.total || QUESTIONS_PER_ROUND };
+  }
+
+  /* 回傳是否破紀錄（分數較高，或同分但最長連擊較長） */
+  function updateBest(m, s, st, total) {
+    var data = loadBests();
+    var prev = data[m];
+    var isNew = false;
+    if (!prev || typeof prev.score !== "number") {
+      isNew = s > 0; // 第一次遊玩且有得分才算新紀錄
+      data[m] = { score: s, streak: st, total: total };
+    } else if (s > prev.score || (s === prev.score && st > (prev.streak || 0))) {
+      isNew = true;
+      data[m] = { score: s, streak: Math.max(st, prev.streak || 0), total: total };
+    } else if (st > (prev.streak || 0)) {
+      data[m] = { score: prev.score, streak: st, total: prev.total || total };
+    }
+    saveBests(data);
+    return isNew;
+  }
+
+  function renderStart() {
+    $("bank-total").textContent = QUESTIONS.length;
+    $("bank-counts").textContent = LEVELS.map(function (l) { return LEVEL_LABEL[l] + " " + bankCount(l); }).join("、");
+    MODES.forEach(function (m) {
+      var bankEl = document.querySelector('[data-bank="' + m + '"]');
+      var bestEl = document.querySelector('[data-best="' + m + '"]');
+      var count = m === "mixed" ? QUESTIONS.length : bankCount(m);
+      bankEl.textContent = "題庫 " + count + " 題";
+      var best = getBest(m);
+      bestEl.textContent = best ? "最高分 " + best.score + " / " + best.total + "・最佳連擊 " + best.streak : "最高分：尚無紀錄";
     });
-    lastQuizIds = picked.map(function (q) { return q.id; });
+  }
+
+  /* ===== 抽題 ===== */
+  /* 從某個難度的題庫抽 n 題，盡量避免和同模式上一輪重複 */
+  function pickFromLevel(level, n, avoid) {
+    var pool = bankOf(level);
+    var want = Math.min(n, pool.length);
+    var fresh = pool.filter(function (q) { return avoid.indexOf(q.id) === -1; });
+    var chosen = shuffle(fresh).slice(0, want);
+    if (chosen.length < want) {
+      var rest = shuffle(pool.filter(function (q) { return chosen.indexOf(q) === -1; }));
+      chosen = chosen.concat(rest.slice(0, want - chosen.length));
+    }
+    return shuffle(chosen);
+  }
+
+  /* 依模式抽題：單一難度抽 10 題；混合挑戰依 QUIZ_CONFIG（簡 3／中 4／困 3）並由易到難排列 */
+  function drawQuiz(m) {
+    m = m || mode;
+    var avoid = lastQuizIds[m] || [];
+    var picked = [];
+    if (m === "mixed") {
+      LEVELS.forEach(function (level) {
+        picked = picked.concat(pickFromLevel(level, QUIZ_CONFIG[level] || 0, avoid));
+      });
+    } else {
+      picked = pickFromLevel(m, QUESTIONS_PER_ROUND, avoid);
+    }
+    lastQuizIds[m] = picked.map(function (q) { return q.id; });
     return picked;
   }
 
-  /* 挑 3 個干擾選項：優先同難度＋同類型，再同難度＋相近類型，再同難度，最後才用相鄰難度 */
+  /* 挑 3 個干擾選項：優先同難度＋同類型，再同難度＋相近類型，再同難度，最後才用相鄰難度（同類型優先）。不重複。 */
   function buildOptions(q) {
     var others = QUESTIONS.filter(function (o) { return o.id !== q.id; });
     var li = LEVELS.indexOf(q.difficulty);
@@ -116,7 +192,7 @@
     return !!(e && e.ready && !e.failed);
   }
 
-  /* 先載入第 1 題，其餘題目在背景依序載入 */
+  /* 先載入第 1 題，其餘題目在背景載入 */
   function preloadQuizImages(list) {
     if (!list.length) return;
     preloadImage(list[0].image, true);
@@ -127,17 +203,30 @@
     });
   }
 
-  function startQuiz() {
-    quiz = drawQuiz();
+  function startQuiz(m) {
+    if (m && MODES.indexOf(m) !== -1) mode = m;
+    quiz = drawQuiz(mode);
     preloadQuizImages(quiz);
     index = 0;
     answers = [];
+    streak = 0;
+    bestStreak = 0;
     show("quiz");
     renderQuestion();
   }
 
   function score() {
     return answers.filter(function (a) { return a.correct; }).length;
+  }
+
+  function renderStreak() {
+    var el = $("q-streak");
+    if (streak >= 2) {
+      el.textContent = "🔥 連擊 " + streak;
+      el.hidden = false;
+    } else {
+      el.hidden = true;
+    }
   }
 
   function renderQuestion() {
@@ -147,6 +236,8 @@
     badge.textContent = "難度：" + LEVEL_LABEL[q.difficulty];
     badge.className = "badge " + q.difficulty;
     $("q-score").textContent = "目前得分 " + score();
+    $("q-mode").textContent = "模式：" + MODE_LABEL[mode];
+    renderStreak();
     $("q-bar").style.width = (index / quiz.length * 100) + "%";
 
     showQuestionImage(q);
@@ -216,6 +307,13 @@
     var correct = opt.id === q.id;
     answers.push({ q: q, picked: opt, correct: correct });
 
+    if (correct) {
+      streak++;
+      if (streak > bestStreak) bestStreak = streak;
+    } else {
+      streak = 0;
+    }
+
     var buttons = $("q-options").querySelectorAll(".option");
     Array.prototype.forEach.call(buttons, function (b) {
       b.disabled = true;
@@ -228,9 +326,20 @@
     fb.hidden = false;
     fb.className = "feedback " + (correct ? "ok" : "bad");
     $("fb-result").textContent = correct ? "✔ 答對了！" : "✘ 答錯了";
+    var fbStreak = $("fb-streak");
+    if (correct && streak >= 2) {
+      fbStreak.textContent = "🔥 連續答對 " + streak + " 題！";
+      fbStreak.hidden = false;
+    } else if (!correct) {
+      fbStreak.textContent = "連擊中斷";
+      fbStreak.hidden = bestStreak < 2; // 本輪還沒有連擊過就不特別提示
+    } else {
+      fbStreak.hidden = true;
+    }
     $("fb-answer").textContent = "正確答案：" + q.name + "（" + q.en + "）｜出處：" + q.film;
     $("fb-fact").textContent = "💡 " + q.fact;
     $("q-score").textContent = "目前得分 " + score();
+    renderStreak();
 
     var next = $("btn-next");
     next.textContent = index + 1 < quiz.length ? "下一題" : "查看結果";
@@ -260,15 +369,26 @@
   function showResult() {
     var total = quiz.length;
     var s = score();
+    var isNew = updateBest(mode, s, bestStreak, total);
+
+    $("r-mode").textContent = "模式：" + MODE_LABEL[mode];
     $("r-score").textContent = s;
     $("r-total").textContent = total;
+    $("r-newrecord").hidden = !isNew;
     $("r-comment").textContent = comment(s, total);
+    $("r-streak").textContent = bestStreak;
+    var best = getBest(mode);
+    $("r-best").textContent = best ? best.score + " / " + best.total : "—";
+    $("r-best-streak").textContent = best ? best.streak : "—";
 
     var bd = $("r-breakdown");
     bd.innerHTML = "";
-    LEVELS.forEach(function (level) {
+    var levelsUsed = LEVELS.filter(function (level) {
+      return answers.some(function (a) { return a.q.difficulty === level; });
+    });
+    bd.hidden = levelsUsed.length < 2; // 單一難度模式不需要分難度統計
+    levelsUsed.forEach(function (level) {
       var list = answers.filter(function (a) { return a.q.difficulty === level; });
-      if (!list.length) return;
       var li = document.createElement("li");
       var strong = document.createElement("strong");
       strong.textContent = list.filter(function (a) { return a.correct; }).length + " / " + list.length;
@@ -285,6 +405,7 @@
       img.src = a.q.image;
       img.alt = a.q.name;
       img.loading = "lazy";
+      img.decoding = "async";
       var div = document.createElement("div");
       var mark = document.createElement("span");
       mark.className = a.correct ? "mark-ok" : "mark-bad";
@@ -303,16 +424,28 @@
     show("result");
   }
 
-  // 初始化
-  var total = LEVELS.reduce(function (n, l) { return n + Math.min(QUIZ_CONFIG[l] || 0, bankCount(l)); }, 0);
-  $("bank-total").textContent = QUESTIONS.length;
-  $("bank-counts").textContent = LEVELS.map(function (l) { return LEVEL_LABEL[l] + " " + bankCount(l); }).join("、");
-  $("quiz-total").textContent = total;
+  function goToStart() {
+    renderStart();
+    show("start");
+  }
 
-  $("btn-start").addEventListener("click", startQuiz);
+  // 初始化
+  renderStart();
+
+  Array.prototype.forEach.call(document.querySelectorAll(".mode-btn"), function (btn) {
+    btn.addEventListener("click", function () { startQuiz(btn.dataset.mode); });
+  });
   $("btn-next").addEventListener("click", nextQuestion);
-  $("btn-restart").addEventListener("click", startQuiz);
+  $("btn-replay").addEventListener("click", function () { startQuiz(mode); });
+  $("btn-change").addEventListener("click", goToStart);
 
   // 提供測試用
-  window.__quizDebug = { drawQuiz: drawQuiz, buildOptions: buildOptions, isImageReady: isImageReady, getQuiz: function () { return quiz; } };
+  window.__quizDebug = {
+    drawQuiz: drawQuiz,
+    buildOptions: buildOptions,
+    isImageReady: isImageReady,
+    getQuiz: function () { return quiz; },
+    getMode: function () { return mode; },
+    getBests: loadBests
+  };
 })();
