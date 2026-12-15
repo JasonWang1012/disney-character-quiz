@@ -123,7 +123,7 @@ const QUESTIONS = [
     fact: "艾斯梅拉達是巴黎街頭的吉普賽舞者，勇敢又有正義感，是少數善待卡西莫多的人。" },
   { id: "phoebus", name: "費比斯", en: "Phoebus", film: "鐘樓怪人", difficulty: "hard", image: "images/phoebus.webp", group: "human",
     fact: "費比斯是巴黎的衛隊長，不願服從法官孚羅洛的惡行，最後和艾斯梅拉達站在一起。" },
-  { id: "pleakley", name: "獨眼霹靂", en: "Pleakley", film: "星際寶貝", difficulty: "hard", image: "images/pleakley.webp", group: "creature",
+  { id: "pleakley", name: "獨眼霹靂", en: "Pleakley", film: "星際寶貝", difficulty: "easy", image: "images/pleakley.webp", group: "creature",
     fact: "獨眼霹靂是銀河聯盟派來地球的專家，只有一隻眼睛，很愛穿地球女性的衣服作為偽裝。" },
   { id: "bernard", name: "伯納", en: "Bernard", film: "救難小英雄", difficulty: "hard", image: "images/bernard.webp", group: "mouse",
     fact: "伯納是救難小英雄協會的老鼠，個性有點膽小，和碧安卡一起出發拯救被綁架的小女孩。" },
@@ -265,6 +265,8 @@ const QUESTIONS = [
     fact: "肯尼是阿拉斯加的年輕獵人，因為殺死一頭熊而被變成熊，後來學會從熊的角度看待世界。" },
   { id: "bolt", name: "閃電狗", en: "Bolt", film: "雷霆戰狗", difficulty: "hard", image: "images/bolt.webp", group: "animal",
     fact: "閃電狗是電視影集裡的明星狗，一直以為自己真的有超能力，後來在橫越美國的旅程中學會當一隻普通的狗。" },
+  { id: "koda", name: "寇達", en: "Koda", film: "熊的傳說", difficulty: "hard", image: "images/koda.webp", group: "animal",
+    fact: "寇達是一隻活潑愛說話的小熊，媽媽被獵人抓走後，和變成熊的肯尼一起踏上尋找媽媽的旅程。" },
 ];
 
 // 每次測驗抽題數量（依難度）
