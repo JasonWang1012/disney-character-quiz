@@ -8,18 +8,7 @@
   var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰" };
   var QUESTIONS_PER_ROUND = 10;
   var STORAGE_KEY = "disneyQuiz.best.v1";
-  var APP_VERSION = "6";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
-
-  // 相近的角色類型：同類型不夠時，從這些類型補干擾選項，避免干擾選項太明顯
-  var SIMILAR_GROUPS = {
-    princess: ["human"],
-    human: ["princess"],
-    animal: ["mouse", "duck", "creature"],
-    mouse: ["animal", "duck"],
-    duck: ["animal", "mouse"],
-    creature: ["animal"],
-    villain: ["human", "creature", "animal"]
-  };
+  var APP_VERSION = "7";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
 
   var $ = function (id) { return document.getElementById(id); };
   var screens = { start: $("screen-start"), quiz: $("screen-quiz"), result: $("screen-result") };
@@ -136,19 +125,16 @@
     return picked;
   }
 
-  /* 挑 3 個干擾選項：優先同難度＋同類型，再同難度＋相近類型，再同難度，最後才用相鄰難度（同類型優先）。不重複。 */
+  /* 挑 3 個干擾選項：一定和題目同一個分類（category：男生／女生／動物／無性別生物），
+     優先同難度，不夠時再從相鄰難度、最後從其他難度補。名稱不重複。 */
   function buildOptions(q) {
-    var others = QUESTIONS.filter(function (o) { return o.id !== q.id; });
+    var others = QUESTIONS.filter(function (o) { return o.id !== q.id && o.category === q.category; });
     var li = LEVELS.indexOf(q.difficulty);
-    var near = function (o) { return Math.abs(LEVELS.indexOf(o.difficulty) - li) <= 1; };
-    var similar = SIMILAR_GROUPS[q.group] || [];
+    var dist = function (o) { return Math.abs(LEVELS.indexOf(o.difficulty) - li); };
     var tiers = [
-      others.filter(function (o) { return o.difficulty === q.difficulty && o.group === q.group; }),
-      others.filter(function (o) { return o.difficulty === q.difficulty && similar.indexOf(o.group) !== -1; }),
-      others.filter(function (o) { return o.difficulty === q.difficulty; }),
-      others.filter(function (o) { return near(o) && (o.group === q.group || similar.indexOf(o.group) !== -1); }),
-      others.filter(near),
-      others
+      others.filter(function (o) { return dist(o) === 0; }),
+      others.filter(function (o) { return dist(o) === 1; }),
+      others.filter(function (o) { return dist(o) >= 2; })
     ];
     var chosen = [];
     var names = {};
