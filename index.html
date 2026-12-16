@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f2a6b">
   <title>迪士尼角色看圖選名測驗</title>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <main class="app">
@@ -18,6 +18,12 @@
     <section id="screen-start" class="card">
       <h2 class="start-title">選擇難度</h2>
       <p class="lead">題庫共 <strong id="bank-total">0</strong> 個角色（<span id="bank-counts"></span>）。每輪隨機抽出 <strong>10</strong> 題。</p>
+
+      <label class="sil-toggle" id="sil-toggle-wrap">
+        <input type="checkbox" id="sil-toggle">
+        <span class="sil-toggle-text"><span class="sil-toggle-name">🖤 剪影模式</span><span class="sil-toggle-desc">只顯示角色的黑色剪影，作答後才亮出原圖。可搭配任一種難度。</span></span>
+        <span class="sil-switch" aria-hidden="true"></span>
+      </label>
 
       <div class="modes" role="group" aria-label="選擇難度">
         <button class="mode-btn easy" type="button" data-mode="easy">
@@ -64,6 +70,7 @@
 
       <div class="image-wrap loading" id="image-wrap">
         <img id="q-image" src="" alt="這一題的角色圖片" decoding="async" hidden>
+        <img id="q-silhouette" class="silhouette" src="" alt="" aria-hidden="true" decoding="async" hidden>
         <div class="image-placeholder" id="image-placeholder" aria-live="polite"><span class="spinner" aria-hidden="true"></span><span>圖片載入中…</span></div>
       </div>
 
@@ -109,7 +116,7 @@
     </footer>
   </main>
 
-  <script src="questions.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="questions.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

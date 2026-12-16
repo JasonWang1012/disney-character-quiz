@@ -337,7 +337,7 @@ const QUESTIONS = [
     fact: "小銅是一隻獵狗，從小和狐狸陶德是好朋友，長大後被訓練成獵犬。" },
   { id: "oliver", name: "奧利佛", en: "Oliver", film: "奧麗華歷險記", difficulty: "hard", image: "images/oliver.webp", group: "animal", category: "animal",
     fact: "奧利佛是一隻流浪小橘貓，在紐約街頭遇到了一群流浪狗，故事靈感來自狄更斯的《孤雛淚》。" },
-  { id: "dodger", name: "道奇", en: "Dodger", film: "奧麗華歷險記", difficulty: "hard", image: "images/dodger.webp", group: "animal", category: "animal",
+  { id: "dodger", name: "道奇", en: "Dodger", film: "奧麗華歷險記", difficulty: "hard", image: "images/dodger.webp", group: "animal", category: "animal", noSilhouette: true,
     fact: "道奇是一隻機靈的流浪狗，是小貓奧利佛在紐約街頭的第一個朋友。" },
   { id: "thomas_o_malley", name: "湯瑪斯·歐馬利", en: "Thomas O'Malley", film: "貓兒歷險記", difficulty: "hard", image: "images/thomas_o_malley.webp", group: "animal", category: "animal",
     fact: "歐馬利是一隻自由自在的流浪公貓，幫助貴婦貓杜翠絲和三隻小貓回到巴黎的家。" },

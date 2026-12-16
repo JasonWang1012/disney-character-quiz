@@ -8,7 +8,7 @@
   var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰" };
   var QUESTIONS_PER_ROUND = 10;
   var STORAGE_KEY = "disneyQuiz.best.v1";
-  var APP_VERSION = "8";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
+  var APP_VERSION = "9";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
 
   var $ = function (id) { return document.getElementById(id); };
   var screens = { start: $("screen-start"), quiz: $("screen-quiz"), result: $("screen-result") };
@@ -20,6 +20,14 @@
   var streak = 0;      // 目前連續答對數
   var bestStreak = 0;  // 本輪最長連擊
   var lastQuizIds = {}; // 各模式上一輪抽到的角色
+  var silSelected = false; // 開始畫面的「剪影模式」開關
+  var silRound = false;    // 本輪是否為剪影模式
+  var SIL_PREF_KEY = "disneyQuiz.silhouette.v1";
+
+  /* 剪影圖：images/xxx.webp -> images/cutout/xxx.webp（去背後的透明圖，顯示時用 CSS 塗黑） */
+  function silSrc(q) { return q.image.replace(/^images\//, "images/cutout/"); }
+  function silAvailable(q) { return !q.noSilhouette; }
+  function silBankSize() { return QUESTIONS.filter(silAvailable).length; }
 
   function shuffle(arr) {
     var a = arr.slice();
@@ -35,12 +43,13 @@
     window.scrollTo(0, 0);
   }
 
-  function bankOf(level) {
-    return QUESTIONS.filter(function (q) { return q.difficulty === level; });
+  /* forSil：剪影模式可用的角色（排除剪影無法辨識、標記 noSilhouette 的角色） */
+  function bankOf(level, forSil) {
+    return QUESTIONS.filter(function (q) { return q.difficulty === level && (!forSil || silAvailable(q)); });
   }
 
-  function bankCount(level) {
-    return bankOf(level).length;
+  function bankCount(level, forSil) {
+    return bankOf(level, forSil).length;
   }
 
   /* ===== 最高分（localStorage，依模式分開記錄） ===== */
@@ -58,47 +67,51 @@
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch (e) { /* 無法儲存時略過 */ }
   }
 
-  function getBest(m) {
-    var b = loadBests()[m];
+  function getBest(m, forSil) {
+    var b = loadBests()[forSil ? "sil:" + m : m];
     if (!b || typeof b.score !== "number") return null;
     return { score: b.score, streak: typeof b.streak === "number" ? b.streak : 0, total: b.total || QUESTIONS_PER_ROUND };
   }
 
   /* 回傳是否破紀錄（分數較高，或同分但最長連擊較長） */
-  function updateBest(m, s, st, total) {
+  function updateBest(m, s, st, total, forSil) {
+    var key = forSil ? "sil:" + m : m;
     var data = loadBests();
-    var prev = data[m];
+    var prev = data[key];
     var isNew = false;
     if (!prev || typeof prev.score !== "number") {
       isNew = s > 0; // 第一次遊玩且有得分才算新紀錄
-      data[m] = { score: s, streak: st, total: total };
+      data[key] = { score: s, streak: st, total: total };
     } else if (s > prev.score || (s === prev.score && st > (prev.streak || 0))) {
       isNew = true;
-      data[m] = { score: s, streak: Math.max(st, prev.streak || 0), total: total };
+      data[key] = { score: s, streak: Math.max(st, prev.streak || 0), total: total };
     } else if (st > (prev.streak || 0)) {
-      data[m] = { score: prev.score, streak: st, total: prev.total || total };
+      data[key] = { score: prev.score, streak: st, total: prev.total || total };
     }
     saveBests(data);
     return isNew;
   }
 
   function renderStart() {
-    $("bank-total").textContent = QUESTIONS.length;
-    $("bank-counts").textContent = LEVELS.map(function (l) { return LEVEL_LABEL[l] + " " + bankCount(l); }).join("、");
+    var fs = silSelected;
+    $("bank-total").textContent = fs ? silBankSize() : QUESTIONS.length;
+    $("bank-counts").textContent = LEVELS.map(function (l) { return LEVEL_LABEL[l] + " " + bankCount(l, fs); }).join("、");
+    $("sil-toggle").checked = fs;
+    $("sil-toggle-wrap").classList.toggle("on", fs);
     MODES.forEach(function (m) {
       var bankEl = document.querySelector('[data-bank="' + m + '"]');
       var bestEl = document.querySelector('[data-best="' + m + '"]');
-      var count = m === "mixed" ? QUESTIONS.length : bankCount(m);
+      var count = m === "mixed" ? (fs ? silBankSize() : QUESTIONS.length) : bankCount(m, fs);
       bankEl.textContent = "題庫 " + count + " 題";
-      var best = getBest(m);
+      var best = getBest(m, fs);
       bestEl.textContent = best ? "最高分 " + best.score + " / " + best.total + "・最佳連擊 " + best.streak : "最高分：尚無紀錄";
     });
   }
 
   /* ===== 抽題 ===== */
   /* 從某個難度的題庫抽 n 題，盡量避免和同模式上一輪重複 */
-  function pickFromLevel(level, n, avoid) {
-    var pool = bankOf(level);
+  function pickFromLevel(level, n, avoid, forSil) {
+    var pool = bankOf(level, forSil);
     var want = Math.min(n, pool.length);
     var fresh = pool.filter(function (q) { return avoid.indexOf(q.id) === -1; });
     var chosen = shuffle(fresh).slice(0, want);
@@ -110,18 +123,23 @@
   }
 
   /* 依模式抽題：單一難度抽 10 題；混合挑戰依 QUIZ_CONFIG（簡 3／中 4／困 3）並由易到難排列 */
-  function drawQuiz(m) {
+  /* 預先抽好的題目依「模式＋是否剪影」分開存放 */
+  function roundKey(m, forSil) { return forSil ? "sil:" + m : m; }
+
+  function drawQuiz(m, forSil) {
     m = m || mode;
-    var avoid = lastQuizIds[m] || [];
+    forSil = !!forSil;
+    var lk = roundKey(m, forSil);
+    var avoid = lastQuizIds[lk] || [];
     var picked = [];
     if (m === "mixed") {
       LEVELS.forEach(function (level) {
-        picked = picked.concat(pickFromLevel(level, QUIZ_CONFIG[level] || 0, avoid));
+        picked = picked.concat(pickFromLevel(level, QUIZ_CONFIG[level] || 0, avoid, forSil));
       });
     } else {
-      picked = pickFromLevel(m, QUESTIONS_PER_ROUND, avoid);
+      picked = pickFromLevel(m, QUESTIONS_PER_ROUND, avoid, forSil);
     }
-    lastQuizIds[m] = picked.map(function (q) { return q.id; });
+    lastQuizIds[lk] = picked.map(function (q) { return q.id; });
     return picked;
   }
 
@@ -180,10 +198,13 @@
   }
 
   /* 先載入第 1 題，其餘題目在背景載入 */
-  function preloadQuizImages(list) {
+  function preloadQuizImages(list, forSil) {
     if (!list.length) return;
+    // 剪影模式：先載第 1 題的剪影與原圖（原圖作答後才顯示），其餘題目的剪影接著載
+    if (forSil) preloadImage(silSrc(list[0]), true);
     preloadImage(list[0].image, true);
     var rest = list.slice(1);
+    if (forSil) rest.forEach(function (q) { preloadImage(silSrc(q), false); });
     rest.forEach(function (q) {
       var e = preloadImage(q.image, false);
       if ("fetchPriority" in e.img && e.img.fetchPriority !== "high") e.img.fetchPriority = "low";
@@ -226,28 +247,44 @@
   }
 
   /* 預先抽好某模式的下一輪題目，並優先預載它的圖片 */
-  function prepareRound(m, front) {
-    nextRound[m] = drawQuiz(m);
-    bgEnqueue(nextRound[m].map(function (q) { return q.image; }), front);
+  function prepareRound(m, front, forSil) {
+    var k = roundKey(m, forSil);
+    nextRound[k] = drawQuiz(m, forSil);
+    var srcs = nextRound[k].map(function (q) { return q.image; });
+    if (forSil) srcs = nextRound[k].map(silSrc).concat(srcs);
+    bgEnqueue(srcs, front);
   }
 
   /* 頁面載入後：先載每個模式第 1 題，再載各模式整輪，最後把整個題庫慢慢載入快取 */
   function warmUp() {
-    MODES.forEach(function (m) { nextRound[m] = drawQuiz(m); });
+    MODES.forEach(function (m) {
+      nextRound[m] = drawQuiz(m, false);
+      nextRound[roundKey(m, true)] = drawQuiz(m, true);
+    });
     var firsts = MODES.map(function (m) { return nextRound[m][0].image; });
     var rounds = [];
     MODES.forEach(function (m) { nextRound[m].forEach(function (q) { rounds.push(q.image); }); });
     var rest = shuffle(QUESTIONS).map(function (q) { return q.image; });
-    bgEnqueue(firsts.concat(rounds).concat(rest), false);
+    var silRounds = [];
+    MODES.forEach(function (m) { nextRound[roundKey(m, true)].forEach(function (q) { silRounds.push(silSrc(q)); }); });
+    var silRest = shuffle(QUESTIONS.filter(silAvailable)).map(silSrc);
+    if (silSelected) {
+      // 剪影模式開著：剪影圖優先
+      bgEnqueue(silRounds.concat(firsts).concat(rounds).concat(rest).concat(silRest), false);
+    } else {
+      bgEnqueue(firsts.concat(rounds).concat(rest).concat(silRounds).concat(silRest), false);
+    }
   }
 
   function startQuiz(m) {
     if (m && MODES.indexOf(m) !== -1) mode = m;
-    quiz = nextRound[mode] || drawQuiz(mode);
-    nextRound[mode] = null;
-    preloadQuizImages(quiz);
+    silRound = silSelected;
+    var k = roundKey(mode, silRound);
+    quiz = nextRound[k] || drawQuiz(mode, silRound);
+    nextRound[k] = null;
+    preloadQuizImages(quiz, silRound);
     // 按下開始後，立刻為「再玩一次」預抽下一輪並在背景載入
-    setTimeout(function () { prepareRound(mode, true); }, 0);
+    setTimeout(function () { prepareRound(mode, true, silRound); }, 0);
     index = 0;
     answers = [];
     streak = 0;
@@ -277,7 +314,7 @@
     badge.textContent = "難度：" + LEVEL_LABEL[q.difficulty];
     badge.className = "badge " + q.difficulty;
     $("q-score").textContent = "目前得分 " + score();
-    $("q-mode").textContent = "模式：" + MODE_LABEL[mode];
+    $("q-mode").textContent = "模式：" + MODE_LABEL[mode] + (silRound ? "・🖤 剪影模式" : "");
     renderStreak();
     $("q-bar").style.width = (index / quiz.length * 100) + "%";
 
@@ -311,14 +348,98 @@
     img.hidden = loading;
   }
 
+  /* ===== 剪影模式的圖片顯示 ===== */
+  function resetSilhouetteLayer() {
+    var wrap = $("image-wrap");
+    var sil = $("q-silhouette");
+    wrap.classList.remove("sil-mode", "sil-pending", "sil-revealed");
+    sil.hidden = true;
+    sil.removeAttribute("src");
+  }
+
+  function showSilhouetteQuestion(q) {
+    var token = ++imageToken;
+    var wrap = $("image-wrap");
+    var img = $("q-image");
+    var sil = $("q-silhouette");
+    var src = silSrc(q);
+    // 換題時不要延續上一題亮出原圖的淡入淡出，直接回到剪影狀態
+    wrap.classList.add("sil-noanim", "sil-mode", "sil-pending");
+    wrap.classList.remove("sil-revealed");
+    void wrap.offsetWidth;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { wrap.classList.remove("sil-noanim"); }); });
+    preloadImage(q.image, false); // 原圖先在背景載好，作答後立刻亮出
+    var entry = preloadImage(src, index === 0);
+    sil.alt = "";
+    img.alt = "第 " + (index + 1) + " 題的角色剪影";
+
+    function showSil() {
+      sil.src = src;
+      sil.hidden = false;
+      // 原圖放在剪影底下（透明），作答後淡入
+      img.src = q.image;
+      img.hidden = false;
+      wrap.classList.remove("loading");
+    }
+    function fallbackOriginal() {
+      // 剪影載入失敗時直接顯示原圖，題目仍可作答
+      resetSilhouetteLayer();
+      img.src = q.image;
+      img.alt = "第 " + (index + 1) + " 題的角色圖片";
+      img.hidden = false;
+      wrap.classList.remove("loading");
+    }
+
+    if (isImageReady(src)) { showSil(); return; }
+    sil.hidden = true;
+    sil.removeAttribute("src");
+    img.hidden = true;
+    img.removeAttribute("src");
+    wrap.classList.add("loading");
+    $("image-placeholder").lastElementChild.textContent = "圖片載入中…";
+    entry.promise.then(function (e) {
+      if (token !== imageToken) return;
+      if (e.failed) {
+        var orig = preloadImage(q.image, true);
+        orig.promise.then(function (o) {
+          if (token !== imageToken) return;
+          if (o.failed) { $("image-placeholder").lastElementChild.textContent = "圖片載入失敗"; return; }
+          fallbackOriginal();
+        });
+        return;
+      }
+      showSil();
+    });
+  }
+
+  /* 作答後：剪影淡出、原圖淡入 */
+  function revealSilhouette(q) {
+    if (!silRound) return;
+    var token = imageToken;
+    var wrap = $("image-wrap");
+    if (!wrap.classList.contains("sil-mode")) return;
+    var img = $("q-image");
+    var entry = preloadImage(q.image, true);
+    entry.promise.then(function (e) {
+      if (token !== imageToken || e.failed) return;
+      img.src = q.image;
+      img.alt = "第 " + (index + 1) + " 題的角色圖片：" + q.name;
+      img.hidden = false;
+      wrap.classList.remove("sil-pending");
+      wrap.classList.add("sil-revealed");
+    });
+  }
+
   /* 顯示這一題的圖片：已預載完成就立即顯示；否則先隱藏舊圖、顯示載入佔位，等新圖載入後才換上 */
   function showQuestionImage(q) {
+    if (silRound) { showSilhouetteQuestion(q); return; }
     var token = ++imageToken;
     var img = $("q-image");
     var alt = "第 " + (index + 1) + " 題的角色圖片";
     var entry = preloadImage(q.image, index === 0);
     if (index === 0) img.setAttribute("fetchpriority", "high");
     else img.removeAttribute("fetchpriority");
+    resetSilhouetteLayer();
 
     if (isImageReady(q.image)) {
       img.src = q.image;
@@ -379,6 +500,7 @@
     }
     $("fb-answer").textContent = "正確答案：" + q.name + "（" + q.en + "）｜出處：" + q.film;
     $("fb-fact").textContent = "💡 " + q.fact;
+    revealSilhouette(q);
     $("q-score").textContent = "目前得分 " + score();
     renderStreak();
 
@@ -410,15 +532,15 @@
   function showResult() {
     var total = quiz.length;
     var s = score();
-    var isNew = updateBest(mode, s, bestStreak, total);
+    var isNew = updateBest(mode, s, bestStreak, total, silRound);
 
-    $("r-mode").textContent = "模式：" + MODE_LABEL[mode];
+    $("r-mode").textContent = "模式：" + MODE_LABEL[mode] + (silRound ? "・🖤 剪影模式" : "");
     $("r-score").textContent = s;
     $("r-total").textContent = total;
     $("r-newrecord").hidden = !isNew;
     $("r-comment").textContent = comment(s, total);
     $("r-streak").textContent = bestStreak;
-    var best = getBest(mode);
+    var best = getBest(mode, silRound);
     $("r-best").textContent = best ? best.score + " / " + best.total : "—";
     $("r-best-streak").textContent = best ? best.streak : "—";
 
@@ -482,6 +604,20 @@
     });
   }
 
+  // 剪影模式開關（記住上次的選擇）
+  try { silSelected = window.localStorage.getItem(SIL_PREF_KEY) === "1"; } catch (e) { silSelected = false; }
+  renderStart();
+  $("sil-toggle").addEventListener("change", function () {
+    silSelected = this.checked;
+    try { window.localStorage.setItem(SIL_PREF_KEY, silSelected ? "1" : "0"); } catch (e) { /* 略過 */ }
+    renderStart();
+    if (silSelected) {
+      var srcs = [];
+      MODES.forEach(function (m) { (nextRound[roundKey(m, true)] || []).forEach(function (q) { srcs.push(silSrc(q)); }); });
+      bgEnqueue(srcs.concat(shuffle(QUESTIONS.filter(silAvailable)).map(silSrc)), true);
+    }
+  });
+
   Array.prototype.forEach.call(document.querySelectorAll(".mode-btn"), function (btn) {
     btn.addEventListener("click", function () { startQuiz(btn.dataset.mode); });
   });
@@ -496,6 +632,8 @@
     isImageReady: isImageReady,
     getQuiz: function () { return quiz; },
     getMode: function () { return mode; },
+    isSilhouetteRound: function () { return silRound; },
+    silSrc: silSrc,
     getBests: loadBests,
     getNextRound: function (m) { return nextRound[m]; },
     bgPending: function () { return bgQueue.length + bgActive; },
