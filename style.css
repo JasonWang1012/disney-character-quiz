@@ -17,6 +17,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* 讓 hidden 屬性不被 .btn 等的 display 設定蓋掉 */
 
 html, body { margin: 0; padding: 0; }
 
@@ -318,3 +319,35 @@ body {
 }
 .badge-sil { background: #2b2f55; color: #fff; }
 .image-wrap.sil-noanim img, .image-wrap.sil-noanim img.silhouette { transition: none !important; }
+
+/* ===== 剪影模式的提示 ===== */
+.hint-area {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 12px;
+}
+.hint-btn {
+  flex: none;
+  padding: 8px 14px;
+  border: 2px solid #f0c65a;
+  border-radius: 999px;
+  background: #fff8e6;
+  color: #7a5300;
+  font-size: .95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hint-btn:disabled { opacity: .5; cursor: default; border-color: var(--border); background: #f4f5fa; color: var(--muted); }
+.hint-btn:focus-visible { outline: 3px solid #f5b942; outline-offset: 2px; }
+.hint-film {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: .95rem;
+  font-weight: 700;
+  color: #7a5300;
+}
+.option.eliminated { opacity: .4; background: #f1f2f6; border-style: dashed; text-decoration: line-through; }
+.option.eliminated small { text-decoration: line-through; }
+.r-hints { text-align: center; margin: 8px 0 0; color: var(--muted); font-size: .95rem; }

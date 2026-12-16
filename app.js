@@ -8,7 +8,7 @@
   var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰" };
   var QUESTIONS_PER_ROUND = 10;
   var STORAGE_KEY = "disneyQuiz.best.v1";
-  var APP_VERSION = "9";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
+  var APP_VERSION = "10";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
 
   var $ = function (id) { return document.getElementById(id); };
   var screens = { start: $("screen-start"), quiz: $("screen-quiz"), result: $("screen-result") };
@@ -22,6 +22,11 @@
   var lastQuizIds = {}; // 各模式上一輪抽到的角色
   var silSelected = false; // 開始畫面的「剪影模式」開關
   var silRound = false;    // 本輪是否為剪影模式
+  var HINTS_PER_ROUND = 3; // 剪影模式每局可用的提示次數
+  var hintsLeft = HINTS_PER_ROUND;
+  var hintsUsed = 0;
+  var qHintLevel = 0;      // 這一題已用的提示：0 無、1 顯示出處、2 再刪掉兩個錯誤選項
+  var answered = false;    // 這一題是否已作答
   var SIL_PREF_KEY = "disneyQuiz.silhouette.v1";
 
   /* 剪影圖：images/xxx.webp -> images/cutout/xxx.webp（去背後的透明圖，顯示時用 CSS 塗黑） */
@@ -289,12 +294,59 @@
     answers = [];
     streak = 0;
     bestStreak = 0;
+    hintsLeft = HINTS_PER_ROUND;
+    hintsUsed = 0;
     show("quiz");
     renderQuestion();
   }
 
+  /* 計分：答對 1 分；剪影模式用過提示才答對的題目只得 0.5 分 */
   function score() {
-    return answers.filter(function (a) { return a.correct; }).length;
+    return answers.reduce(function (sum, a) {
+      if (!a.correct) return sum;
+      return sum + (a.hints > 0 ? 0.5 : 1);
+    }, 0);
+  }
+
+  function fmtScore(n) {
+    return String(Math.round(n * 10) / 10);
+  }
+
+  /* ===== 剪影模式提示 ===== */
+  function renderHint() {
+    var area = $("hint-area");
+    area.hidden = !silRound;
+    if (!silRound) return;
+    var btn = $("btn-hint");
+    btn.textContent = "💡 提示（剩 " + hintsLeft + " 次）";
+    btn.disabled = answered || hintsLeft <= 0 || qHintLevel >= 2;
+    var film = $("hint-film");
+    if (qHintLevel >= 1) {
+      film.textContent = "出自《" + quiz[index].film + "》";
+      film.hidden = false;
+    } else {
+      film.hidden = true;
+      film.textContent = "";
+    }
+  }
+
+  function useHint() {
+    if (!silRound || answered || hintsLeft <= 0 || qHintLevel >= 2) return;
+    var q = quiz[index];
+    hintsLeft--;
+    hintsUsed++;
+    qHintLevel++;
+    if (qHintLevel === 2) {
+      // 刪掉兩個錯誤選項
+      var wrong = shuffle(Array.prototype.filter.call($("q-options").querySelectorAll(".option"), function (b) {
+        return b.dataset.id !== q.id && !b.disabled;
+      }));
+      wrong.slice(0, 2).forEach(function (b) {
+        b.disabled = true;
+        b.classList.add("eliminated");
+      });
+    }
+    renderHint();
   }
 
   function renderStreak() {
@@ -309,11 +361,13 @@
 
   function renderQuestion() {
     var q = quiz[index];
+    answered = false;
+    qHintLevel = 0;
     $("q-progress").textContent = "第 " + (index + 1) + " / " + quiz.length + " 題";
     var badge = $("q-difficulty");
     badge.textContent = "難度：" + LEVEL_LABEL[q.difficulty];
     badge.className = "badge " + q.difficulty;
-    $("q-score").textContent = "目前得分 " + score();
+    $("q-score").textContent = "目前得分 " + fmtScore(score());
     $("q-mode").textContent = "模式：" + MODE_LABEL[mode] + (silRound ? "・🖤 剪影模式" : "");
     renderStreak();
     $("q-bar").style.width = (index / quiz.length * 100) + "%";
@@ -337,6 +391,7 @@
 
     $("q-feedback").hidden = true;
     $("btn-next").hidden = true;
+    renderHint();
   }
 
   var imageToken = 0;   // 避免較慢載入的舊題圖片覆蓋新題
@@ -466,8 +521,10 @@
 
   function answer(opt, btn) {
     var q = quiz[index];
+    if (answered) return;
+    answered = true;
     var correct = opt.id === q.id;
-    answers.push({ q: q, picked: opt, correct: correct });
+    answers.push({ q: q, picked: opt, correct: correct, hints: silRound ? qHintLevel : 0 });
 
     if (correct) {
       streak++;
@@ -500,8 +557,12 @@
     }
     $("fb-answer").textContent = "正確答案：" + q.name + "（" + q.en + "）｜出處：" + q.film;
     $("fb-fact").textContent = "💡 " + q.fact;
+    if (silRound && correct && qHintLevel > 0) {
+      $("fb-result").textContent = "✔ 答對了！（用了提示，得 0.5 分）";
+    }
     revealSilhouette(q);
-    $("q-score").textContent = "目前得分 " + score();
+    renderHint();
+    $("q-score").textContent = "目前得分 " + fmtScore(score());
     renderStreak();
 
     var next = $("btn-next");
@@ -535,13 +596,16 @@
     var isNew = updateBest(mode, s, bestStreak, total, silRound);
 
     $("r-mode").textContent = "模式：" + MODE_LABEL[mode] + (silRound ? "・🖤 剪影模式" : "");
-    $("r-score").textContent = s;
+    $("r-score").textContent = fmtScore(s);
     $("r-total").textContent = total;
     $("r-newrecord").hidden = !isNew;
+    var rh = $("r-hints");
+    rh.hidden = !silRound;
+    rh.textContent = silRound ? "💡 使用提示：" + hintsUsed + " 次（共 " + HINTS_PER_ROUND + " 次）" : "";
     $("r-comment").textContent = comment(s, total);
     $("r-streak").textContent = bestStreak;
     var best = getBest(mode, silRound);
-    $("r-best").textContent = best ? best.score + " / " + best.total : "—";
+    $("r-best").textContent = best ? fmtScore(best.score) + " / " + best.total : "—";
     $("r-best-streak").textContent = best ? best.streak : "—";
 
     var bd = $("r-breakdown");
@@ -554,7 +618,7 @@
       var list = answers.filter(function (a) { return a.q.difficulty === level; });
       var li = document.createElement("li");
       var strong = document.createElement("strong");
-      strong.textContent = list.filter(function (a) { return a.correct; }).length + " / " + list.length;
+      strong.textContent = fmtScore(list.reduce(function (sum, a) { return sum + (a.correct ? (a.hints > 0 ? 0.5 : 1) : 0); }, 0)) + " / " + list.length;
       li.appendChild(document.createTextNode(LEVEL_LABEL[level]));
       li.appendChild(strong);
       bd.appendChild(li);
@@ -621,6 +685,7 @@
   Array.prototype.forEach.call(document.querySelectorAll(".mode-btn"), function (btn) {
     btn.addEventListener("click", function () { startQuiz(btn.dataset.mode); });
   });
+  $("btn-hint").addEventListener("click", useHint);
   $("btn-next").addEventListener("click", nextQuestion);
   $("btn-replay").addEventListener("click", function () { startQuiz(mode); });
   $("btn-change").addEventListener("click", goToStart);
