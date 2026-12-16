@@ -8,7 +8,7 @@
   var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰" };
   var QUESTIONS_PER_ROUND = 10;
   var STORAGE_KEY = "disneyQuiz.best.v1";
-  var APP_VERSION = "7";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
+  var APP_VERSION = "8";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
 
   var $ = function (id) { return document.getElementById(id); };
   var screens = { start: $("screen-start"), quiz: $("screen-quiz"), result: $("screen-result") };
