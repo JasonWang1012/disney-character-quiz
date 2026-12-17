@@ -5,10 +5,19 @@
   var LEVELS = ["easy", "medium", "hard"];
   var LEVEL_LABEL = { easy: "簡單", medium: "中等", hard: "困難" };
   var MODES = ["easy", "medium", "hard", "mixed"];
-  var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰" };
+  var ALL_MODES = MODES.concat(["survival"]);
+  var MODE_LABEL = { easy: "簡單", medium: "中等", hard: "困難", mixed: "混合挑戰", survival: "生存模式" };
+  var SURVIVAL_LIVES = 3;
+  /* 生存模式難度比例（簡單／中等／困難），依題號決定 */
+  var SURVIVAL_RAMP = [
+    { until: 10, w: { easy: 0.80, medium: 0.15, hard: 0.05 } },
+    { until: 25, w: { easy: 0.35, medium: 0.45, hard: 0.20 } },
+    { until: 39, w: { easy: 0.10, medium: 0.45, hard: 0.45 } },
+    { until: Infinity, w: { easy: 0.05, medium: 0.20, hard: 0.75 } }
+  ];
   var QUESTIONS_PER_ROUND = 10;
   var STORAGE_KEY = "disneyQuiz.best.v1";
-  var APP_VERSION = "10";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
+  var APP_VERSION = "11";  // 與 index.html 的 ?v= 、sw.js 快取名稱同步
 
   var $ = function (id) { return document.getElementById(id); };
   var screens = { start: $("screen-start"), quiz: $("screen-quiz"), result: $("screen-result") };
@@ -27,6 +36,8 @@
   var hintsUsed = 0;
   var qHintLevel = 0;      // 這一題已用的提示：0 無、1 顯示出處、2 再刪掉兩個錯誤選項
   var answered = false;    // 這一題是否已作答
+  var lives = SURVIVAL_LIVES;   // 生存模式剩餘生命
+  var survivalUsed = {};       // 生存模式本局已出過的角色 id
   var SIL_PREF_KEY = "disneyQuiz.silhouette.v1";
 
   /* 剪影圖：images/xxx.webp -> images/cutout/xxx.webp（去背後的透明圖，顯示時用 CSS 塗黑） */
@@ -103,13 +114,17 @@
     $("bank-counts").textContent = LEVELS.map(function (l) { return LEVEL_LABEL[l] + " " + bankCount(l, fs); }).join("、");
     $("sil-toggle").checked = fs;
     $("sil-toggle-wrap").classList.toggle("on", fs);
-    MODES.forEach(function (m) {
+    ALL_MODES.forEach(function (m) {
       var bankEl = document.querySelector('[data-bank="' + m + '"]');
       var bestEl = document.querySelector('[data-best="' + m + '"]');
-      var count = m === "mixed" ? (fs ? silBankSize() : QUESTIONS.length) : bankCount(m, fs);
+      var count = (m === "mixed" || m === "survival") ? (fs ? silBankSize() : QUESTIONS.length) : bankCount(m, fs);
       bankEl.textContent = "題庫 " + count + " 題";
       var best = getBest(m, fs);
-      bestEl.textContent = best ? "最高分 " + best.score + " / " + best.total + "・最佳連擊 " + best.streak : "最高分：尚無紀錄";
+      if (m === "survival") {
+        bestEl.textContent = best ? "最高分 " + fmtScore(best.score) + "・最佳連擊 " + best.streak : "最高分：尚無紀錄";
+      } else {
+        bestEl.textContent = best ? "最高分 " + best.score + " / " + best.total + "・最佳連擊 " + best.streak : "最高分：尚無紀錄";
+      }
     });
   }
 
@@ -125,6 +140,42 @@
       chosen = chosen.concat(rest.slice(0, want - chosen.length));
     }
     return shuffle(chosen);
+  }
+
+  /* ===== 生存模式抽題 ===== */
+  function survivalBank(forSil) {
+    return QUESTIONS.filter(function (q) { return !forSil || silAvailable(q); });
+  }
+
+  function survivalWeights(n) {
+    for (var i = 0; i < SURVIVAL_RAMP.length; i++) {
+      if (n <= SURVIVAL_RAMP[i].until) return SURVIVAL_RAMP[i].w;
+    }
+    return SURVIVAL_RAMP[SURVIVAL_RAMP.length - 1].w;
+  }
+
+  /* 抽生存模式第 n 題：依題號的難度比例抽難度，再從該難度還沒出過的角色中隨機挑一個。
+     同一局不重複；整個題庫都出過後才重新開始（極少發生）。 */
+  function drawSurvivalQuestion(n, forSil) {
+    var bank = survivalBank(forSil);
+    var unused = bank.filter(function (q) { return !survivalUsed[q.id]; });
+    if (!unused.length) {
+      survivalUsed = {};
+      unused = bank;
+    }
+    var w = survivalWeights(n);
+    var avail = LEVELS.filter(function (l) { return unused.some(function (q) { return q.difficulty === l; }); });
+    var total = avail.reduce(function (sum, l) { return sum + w[l]; }, 0);
+    var r = Math.random() * total;
+    var level = avail[avail.length - 1];
+    for (var i = 0; i < avail.length; i++) {
+      r -= w[avail[i]];
+      if (r < 0) { level = avail[i]; break; }
+    }
+    var pool = unused.filter(function (q) { return q.difficulty === level; });
+    var q = pool[Math.floor(Math.random() * pool.length)];
+    survivalUsed[q.id] = true;
+    return q;
   }
 
   /* 依模式抽題：單一難度抽 10 題；混合挑戰依 QUIZ_CONFIG（簡 3／中 4／困 3）並由易到難排列 */
@@ -281,15 +332,24 @@
     }
   }
 
+  function isSurvival() { return mode === "survival"; }
+
   function startQuiz(m) {
-    if (m && MODES.indexOf(m) !== -1) mode = m;
+    if (m && ALL_MODES.indexOf(m) !== -1) mode = m;
     silRound = silSelected;
-    var k = roundKey(mode, silRound);
-    quiz = nextRound[k] || drawQuiz(mode, silRound);
-    nextRound[k] = null;
-    preloadQuizImages(quiz, silRound);
-    // 按下開始後，立刻為「再玩一次」預抽下一輪並在背景載入
-    setTimeout(function () { prepareRound(mode, true, silRound); }, 0);
+    lives = SURVIVAL_LIVES;
+    if (isSurvival()) {
+      survivalUsed = {};
+      quiz = [drawSurvivalQuestion(1, silRound)];
+      preloadQuizImages(quiz, silRound);
+    } else {
+      var k = roundKey(mode, silRound);
+      quiz = nextRound[k] || drawQuiz(mode, silRound);
+      nextRound[k] = null;
+      preloadQuizImages(quiz, silRound);
+      // 按下開始後，立刻為「再玩一次」預抽下一輪並在背景載入
+      setTimeout(function () { prepareRound(mode, true, silRound); }, 0);
+    }
     index = 0;
     answers = [];
     streak = 0;
@@ -349,6 +409,18 @@
     renderHint();
   }
 
+  function renderLives() {
+    var el = $("q-lives");
+    el.hidden = !isSurvival();
+    if (!isSurvival()) return;
+    var html = "";
+    for (var i = 0; i < SURVIVAL_LIVES; i++) {
+      html += i < lives ? "❤️" : '<span class="lost">🖤</span>';
+    }
+    el.innerHTML = html;
+    el.setAttribute("aria-label", "剩餘生命 " + lives + " 條");
+  }
+
   function renderStreak() {
     var el = $("q-streak");
     if (streak >= 2) {
@@ -363,14 +435,15 @@
     var q = quiz[index];
     answered = false;
     qHintLevel = 0;
-    $("q-progress").textContent = "第 " + (index + 1) + " / " + quiz.length + " 題";
+    $("q-progress").textContent = isSurvival() ? "第 " + (index + 1) + " 題" : "第 " + (index + 1) + " / " + quiz.length + " 題";
     var badge = $("q-difficulty");
     badge.textContent = "難度：" + LEVEL_LABEL[q.difficulty];
     badge.className = "badge " + q.difficulty;
     $("q-score").textContent = "目前得分 " + fmtScore(score());
-    $("q-mode").textContent = "模式：" + MODE_LABEL[mode] + (silRound ? "・🖤 剪影模式" : "");
+    $("q-mode").textContent = "模式：" + MODE_LABEL[mode] + (silRound ? (isSurvival() ? "・🖤 剪影" : "・🖤 剪影模式") : "");
     renderStreak();
-    $("q-bar").style.width = (index / quiz.length * 100) + "%";
+    renderLives();
+    $("q-bar").style.width = (isSurvival() ? 0 : index / quiz.length * 100) + "%";
 
     showQuestionImage(q);
 
@@ -531,7 +604,9 @@
       if (streak > bestStreak) bestStreak = streak;
     } else {
       streak = 0;
+      if (isSurvival()) lives = Math.max(0, lives - 1);
     }
+    renderLives();
 
     var buttons = $("q-options").querySelectorAll(".option");
     Array.prototype.forEach.call(buttons, function (b) {
@@ -566,12 +641,27 @@
     renderStreak();
 
     var next = $("btn-next");
-    next.textContent = index + 1 < quiz.length ? "下一題" : "查看結果";
+    if (isSurvival()) next.textContent = lives <= 0 ? "查看結果" : "下一題";
+    else next.textContent = index + 1 < quiz.length ? "下一題" : "查看結果";
     next.hidden = false;
     next.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   function nextQuestion() {
+    if (!answered) return; // 還沒作答不能跳題
+    if (isSurvival()) {
+      if (lives <= 0) { showResult(); return; }
+      index++;
+      if (index >= quiz.length) {
+        var nq = drawSurvivalQuestion(index + 1, silRound);
+        quiz.push(nq);
+        preloadImage(nq.image, true);
+        if (silRound) preloadImage(silSrc(nq), true);
+      }
+      renderQuestion();
+      window.scrollTo(0, 0);
+      return;
+    }
     if (index + 1 < quiz.length) {
       index++;
       renderQuestion();
@@ -579,6 +669,14 @@
     } else {
       showResult();
     }
+  }
+
+  function survivalComment(s) {
+    if (s >= 40) return "太強了！你在生存模式撐過了最難的關卡！✨";
+    if (s >= 25) return "很厲害！已經撐到難題變多的階段了！";
+    if (s >= 12) return "不錯喔！再多撐幾題就能挑戰更難的角色。";
+    if (s >= 5) return "還可以，多熟悉一些角色就能撐得更久！";
+    return "沒關係，多玩幾次就能撐得更久！";
   }
 
   function comment(s, total) {
@@ -591,21 +689,31 @@
   }
 
   function showResult() {
-    var total = quiz.length;
+    var surv = isSurvival();
+    var total = surv ? answers.length : quiz.length; // 生存模式：本局實際作答的題數
     var s = score();
     var isNew = updateBest(mode, s, bestStreak, total, silRound);
 
     $("r-mode").textContent = "模式：" + MODE_LABEL[mode] + (silRound ? "・🖤 剪影模式" : "");
+    document.querySelector("#screen-result h2").textContent = surv ? "生存結束" : "測驗結束";
     $("r-score").textContent = fmtScore(s);
     $("r-total").textContent = total;
+    $("r-total").hidden = surv; // 生存模式沒有固定題數，只顯示答對題數（分數）
+    document.querySelector(".final-score").childNodes.forEach(function (n) {
+      if (n.nodeType === 3 && n.textContent.indexOf("/") !== -1) n.textContent = surv ? "" : " / ";
+    });
+    $("r-reached-item").hidden = !surv;
+    $("r-reached").textContent = "第 " + answers.length + " 題";
+    $("r-stats").style.gridTemplateColumns = surv ? "repeat(2, 1fr)" : "";
+    $("btn-replay").textContent = surv ? "再玩一次（生存模式）" : "再玩一次（同難度）";
     $("r-newrecord").hidden = !isNew;
     var rh = $("r-hints");
     rh.hidden = !silRound;
     rh.textContent = silRound ? "💡 使用提示：" + hintsUsed + " 次（共 " + HINTS_PER_ROUND + " 次）" : "";
-    $("r-comment").textContent = comment(s, total);
+    $("r-comment").textContent = surv ? survivalComment(s) : comment(s, total);
     $("r-streak").textContent = bestStreak;
     var best = getBest(mode, silRound);
-    $("r-best").textContent = best ? fmtScore(best.score) + " / " + best.total : "—";
+    $("r-best").textContent = best ? (surv ? fmtScore(best.score) : fmtScore(best.score) + " / " + best.total) : "—";
     $("r-best-streak").textContent = best ? best.streak : "—";
 
     var bd = $("r-breakdown");
@@ -613,7 +721,7 @@
     var levelsUsed = LEVELS.filter(function (level) {
       return answers.some(function (a) { return a.q.difficulty === level; });
     });
-    bd.hidden = levelsUsed.length < 2; // 單一難度模式不需要分難度統計
+    bd.hidden = surv || levelsUsed.length < 2; // 單一難度模式不需要分難度統計
     levelsUsed.forEach(function (level) {
       var list = answers.filter(function (a) { return a.q.difficulty === level; });
       var li = document.createElement("li");
@@ -696,6 +804,10 @@
     buildOptions: buildOptions,
     isImageReady: isImageReady,
     getQuiz: function () { return quiz; },
+    getLives: function () { return lives; },
+    drawSurvivalQuestion: drawSurvivalQuestion,
+    resetSurvival: function () { survivalUsed = {}; },
+    survivalWeights: survivalWeights,
     getMode: function () { return mode; },
     isSilhouetteRound: function () { return silRound; },
     silSrc: silSrc,

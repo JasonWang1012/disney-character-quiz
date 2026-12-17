@@ -351,3 +351,10 @@ body {
 .option.eliminated { opacity: .4; background: #f1f2f6; border-style: dashed; text-decoration: line-through; }
 .option.eliminated small { text-decoration: line-through; }
 .r-hints { text-align: center; margin: 8px 0 0; color: var(--muted); font-size: .95rem; }
+
+/* ===== 生存模式 ===== */
+.mode-btn.survival { border-left-color: #e0446a; background: #fff7f9; }
+.lives { font-size: 1rem; letter-spacing: 1px; white-space: nowrap; }
+.lives .lost { opacity: .35; filter: grayscale(1); }
+.substatus-right { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+.substatus .mode-text { min-width: 0; }
